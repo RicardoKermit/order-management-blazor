@@ -1,0 +1,13 @@
+{
+  "Servers": {
+    "1": {
+      "Name": "Orders Lab PostgreSQL",
+      "Group": "Servers",
+      "Host": "postgres",
+      "Port": 5432,
+      "MaintenanceDB": "orders_lab",
+      "Username": "orders_user",
+      "SSLMode": "prefer"
+    }
+  }
+}
