@@ -1,0 +1,133 @@
+
+@page "/orders/{Stamp}"
+@rendermode InteractiveServer
+@using OrdersWeb.Models
+@using OrdersWeb.Services
+@inject OrderService OrderService
+
+<PageTitle>Detalhes da encomenda</PageTitle>
+
+<a href="/orders" class="btn btn-outline-secondary mb-3">
+    Voltar às encomendas
+</a>
+
+@if (isLoading)
+{
+    <p>A carregar encomenda...</p>
+}
+else if (order is null)
+{
+    <div class="alert alert-warning">
+        Encomenda não encontrada.
+    </div>
+}
+else
+{
+    <h1>Encomenda @order.Number/@order.Year</h1>
+
+    <div class="card mb-4">
+        <div class="card-body">
+            <div class="row">
+                <div class="col-md-6">
+                    <p><strong>Cliente:</strong> @order.CustomerName</p>
+                    <p><strong>N.º Cliente:</strong> @order.CustomerNumber</p>
+                    <p><strong>Data:</strong> @order.OrderDate.ToString("dd/MM/yyyy")</p>
+                </div>
+
+                <div class="col-md-6">
+                    <p><strong>Estado:</strong> @GetStatusLabel(order.Status)</p>
+                    <p><strong>Quantidade:</strong> @order.OrderedQuantity</p>
+                    <p><strong>Preparado:</strong> @order.PickedQuantity</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <h2>Artigos</h2>
+
+    <p>Total de linhas: @lines.Count</p>
+
+    @if (lines.Count == 0)
+    {
+        <div class="alert alert-info">
+            Esta encomenda não possui artigos.
+        </div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-striped table-hover align-middle">
+                <thead>
+                    <tr>
+                        <th>Referência</th>
+                        <th>Designação</th>
+                        <th>Armazém</th>
+                        <th>Pedido</th>
+                        <th>Preparado</th>
+                        <th>Libertado</th>
+                        <th>Faturado</th>
+                        <th>Por preparar</th>
+                        <th>Stock</th>
+                        <th>Disponível para a linha</th>
+                        <th>Preço unitário</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    @foreach (var line in lines)
+                    {
+                        <tr class="@(line.IsInconsistent ? "table-danger" : "")">
+                            <td>@line.Reference</td>
+                            <td>@line.Description</td>
+                            <td>@line.Warehouse</td>
+                            <td>@line.OrderedQuantity.ToString("0.####")</td>
+                            <td>@line.PickedQuantity.ToString("0.####")</td>
+                            <td>@line.ReleasedQuantity.ToString("0.####")</td>
+                            <td>@line.BilledQuantity.ToString("0.####")</td>
+                            <td>@line.RemainingToPick.ToString("0.####")</td>
+                            <td>@line.WarehouseStock.ToString("0.####")</td>
+                            <td>@line.AvailableForLine.ToString("0.####")</td>
+                            <td>@line.UnitPrice.ToString("N2") €</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+@code {
+    [Parameter]
+    public string Stamp { get; set; } = string.Empty;
+
+    private Order? order;
+    private IReadOnlyList<OrderLine> lines = Array.Empty<OrderLine>();
+    private bool isLoading = true;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        isLoading = true;
+        lines = Array.Empty<OrderLine>();
+
+        order = await OrderService.GetByStampAsync(Stamp);
+
+        if (order is not null)
+        {
+            lines = await OrderService.GetLinesAsync(Stamp);
+        }
+
+        isLoading = false;
+    }
+
+    private static string GetStatusLabel(string status)
+    {
+        return status switch
+        {
+            "Open" => "Aberta",
+            "Partially prepared" => "Parcialmente preparada",
+            "Fully prepared" => "Preparada",
+            "Completed/Invoiced" => "Concluída/Faturada",
+            _ => status
+        };
+    }
+}

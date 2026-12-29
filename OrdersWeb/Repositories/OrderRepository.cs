@@ -9,6 +9,20 @@ public class OrderRepository
 {
     private readonly NpgsqlDataSource _dataSource;
 
+    private const string OrderSelect = """
+        SELECT
+            bostamp AS "Stamp",
+            obrano AS "Number",
+            boano AS "Year",
+            no AS "CustomerNumber",
+            nome AS "CustomerName",
+            dataobra::timestamp AS "OrderDate",
+            ordered_quantity AS "OrderedQuantity",
+            picked_quantity AS "PickedQuantity",
+            status AS "Status"
+        FROM app.v_orders
+        """;
+
     public OrderRepository(NpgsqlDataSource dataSource)
     {
         _dataSource = dataSource;
@@ -16,20 +30,8 @@ public class OrderRepository
 
     public async Task<IReadOnlyList<Order>> GetAllAsync()
     {
-        const string sql = """
-            SELECT
-                bostamp AS "Stamp",
-                obrano AS "Number",
-                boano AS "Year",
-                no AS "CustomerNumber",
-                nome AS "CustomerName",
-                dataobra::timestamp AS "OrderDate",
-                ordered_quantity AS "OrderedQuantity",
-                picked_quantity AS "PickedQuantity",
-                status AS "Status"
-            FROM app.v_orders
-            ORDER BY dataobra DESC, obrano DESC;
-            """;
+        var sql = OrderSelect +
+            " ORDER BY dataobra DESC, obrano DESC;";
 
         await using var connection =
             await _dataSource.OpenConnectionAsync();
@@ -37,5 +39,53 @@ public class OrderRepository
         var orders = await connection.QueryAsync<Order>(sql);
 
         return orders.ToList();
+    }
+
+    public async Task<Order?> GetByStampAsync(string stamp)
+    {
+        var sql = OrderSelect +
+            " WHERE bostamp = @Stamp;";
+
+        await using var connection =
+            await _dataSource.OpenConnectionAsync();
+
+        return await connection.QuerySingleOrDefaultAsync<Order>(
+            sql,
+            new { Stamp = stamp });
+    }
+
+    public async Task<IReadOnlyList<OrderLine>> GetLinesAsync(string stamp)
+    {
+        const string sql = """
+            SELECT
+                bistamp AS "Stamp",
+                bostamp AS "OrderStamp",
+                ref AS "Reference",
+                design AS "Description",
+                armazem AS "Warehouse",
+                ordered AS "OrderedQuantity",
+                picked AS "PickedQuantity",
+                released AS "ReleasedQuantity",
+                billed AS "BilledQuantity",
+                remaining_to_pick AS "RemainingToPick",
+                remaining_to_release AS "RemainingToRelease",
+                warehouse_stock AS "WarehouseStock",
+                available_for_line AS "AvailableForLine",
+                unit_price AS "UnitPrice",
+                price_origin AS "PriceOrigin",
+                inconsistent AS "IsInconsistent"
+            FROM app.v_order_lines
+            WHERE bostamp = @Stamp
+            ORDER BY ref, bistamp;
+            """;
+
+        await using var connection =
+            await _dataSource.OpenConnectionAsync();
+
+        var lines = await connection.QueryAsync<OrderLine>(
+            sql,
+            new { Stamp = stamp });
+
+        return lines.ToList();
     }
 }

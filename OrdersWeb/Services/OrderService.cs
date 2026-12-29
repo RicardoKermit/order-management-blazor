@@ -17,4 +17,14 @@ public class OrderService
     {
         return await _repository.GetAllAsync();
     }
+
+    public async Task<Order?> GetByStampAsync(string stamp)
+    {
+        return await _repository.GetByStampAsync(stamp);
+    }
+
+    public async Task<IReadOnlyList<OrderLine>> GetLinesAsync(string stamp)
+    {
+        return await _repository.GetLinesAsync(stamp);
+    }
 }
