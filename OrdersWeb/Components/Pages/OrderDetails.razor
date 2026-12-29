@@ -4,6 +4,7 @@
 @using OrdersWeb.Models
 @using OrdersWeb.Services
 @inject OrderService OrderService
+@inject ILogger<OrderDetails> Logger
 
 <PageTitle>Detalhes da encomenda</PageTitle>
 
@@ -11,15 +12,32 @@
     Voltar às encomendas
 </a>
 
+@if (!string.IsNullOrWhiteSpace(successMessage))
+{
+    <div class="alert alert-success">
+        @successMessage
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(errorMessage))
+{
+    <div class="alert alert-danger">
+        @errorMessage
+    </div>
+}
+
 @if (isLoading)
 {
     <p>A carregar encomenda...</p>
 }
 else if (order is null)
 {
-    <div class="alert alert-warning">
-        Encomenda não encontrada.
-    </div>
+    @if (!requiresRefresh)
+    {
+        <div class="alert alert-warning">
+            Encomenda não encontrada.
+        </div>
+    }
 }
 else
 {
@@ -43,57 +61,107 @@ else
         </div>
     </div>
 
+    @if (selectedLine is not null)
+    {
+        <div class="card border-primary mb-4">
+            <div class="card-body">
+                <h4>Preparar artigo</h4>
+
+                <p>
+                    @selectedLine.Reference -
+                    @selectedLine.Description
+                </p>
+
+                <p>
+                    Quantidade por preparar:
+                    @selectedLine.RemainingToPick
+                </p>
+
+                <div class="row g-3">
+                    <div class="col-md-4">
+                        <label class="form-label">
+                            Quantidade a preparar
+                        </label>
+
+                        <input type="number"
+                               class="form-control"
+                               min="0.0001"
+                               step="0.0001"
+                               @bind="quantityToPick"
+                               disabled="@isSaving" />
+                    </div>
+
+                    <div class="col-md-8 d-flex align-items-end gap-2">
+                        <button type="button"
+                                class="btn btn-primary"
+                                @onclick="ConfirmPickAsync"
+                                disabled="@isSaving">
+                            Confirmar preparação
+                        </button>
+
+                        <button type="button"
+                                class="btn btn-outline-secondary"
+                                @onclick="CancelPick"
+                                disabled="@isSaving">
+                            Cancelar
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
     <h2>Artigos</h2>
 
     <p>Total de linhas: @lines.Count</p>
 
-    @if (lines.Count == 0)
-    {
-        <div class="alert alert-info">
-            Esta encomenda não possui artigos.
-        </div>
-    }
-    else
-    {
-        <div class="table-responsive">
-            <table class="table table-striped table-hover align-middle">
-                <thead>
-                    <tr>
-                        <th>Referência</th>
-                        <th>Designação</th>
-                        <th>Armazém</th>
-                        <th>Pedido</th>
-                        <th>Preparado</th>
-                        <th>Libertado</th>
-                        <th>Faturado</th>
-                        <th>Por preparar</th>
-                        <th>Stock</th>
-                        <th>Disponível para a linha</th>
-                        <th>Preço unitário</th>
-                    </tr>
-                </thead>
+    <div class="table-responsive">
+        <table class="table table-striped table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>Referência</th>
+                    <th>Designação</th>
+                    <th>Armazém</th>
+                    <th>Pedido</th>
+                    <th>Preparado</th>
+                    <th>Libertado</th>
+                    <th>Faturado</th>
+                    <th>Por preparar</th>
+                    <th>Stock</th>
+                    <th>Disponível para a linha</th>
+                    <th>Preço unitário</th>
+                    <th>Ações</th>
+                </tr>
+            </thead>
 
-                <tbody>
-                    @foreach (var line in lines)
-                    {
-                        <tr class="@(line.IsInconsistent ? "table-danger" : "")">
-                            <td>@line.Reference</td>
-                            <td>@line.Description</td>
-                            <td>@line.Warehouse</td>
-                            <td>@line.OrderedQuantity.ToString("0.####")</td>
-                            <td>@line.PickedQuantity.ToString("0.####")</td>
-                            <td>@line.ReleasedQuantity.ToString("0.####")</td>
-                            <td>@line.BilledQuantity.ToString("0.####")</td>
-                            <td>@line.RemainingToPick.ToString("0.####")</td>
-                            <td>@line.WarehouseStock.ToString("0.####")</td>
-                            <td>@line.AvailableForLine.ToString("0.####")</td>
-                            <td>@line.UnitPrice.ToString("N2") €</td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
-    }
+            <tbody>
+                @foreach (var line in lines)
+                {
+                    <tr class="@(line.IsInconsistent ? "table-danger" : "")">
+                        <td>@line.Reference</td>
+                        <td>@line.Description</td>
+                        <td>@line.Warehouse</td>
+                        <td>@line.OrderedQuantity.ToString("0.####")</td>
+                        <td>@line.PickedQuantity.ToString("0.####")</td>
+                        <td>@line.ReleasedQuantity.ToString("0.####")</td>
+                        <td>@line.BilledQuantity.ToString("0.####")</td>
+                        <td>@line.RemainingToPick.ToString("0.####")</td>
+                        <td>@line.WarehouseStock.ToString("0.####")</td>
+                        <td>@line.AvailableForLine.ToString("0.####")</td>
+                        <td>@line.UnitPrice.ToString("N2") €</td>
+                        <td>
+                            <button type="button"
+                                    class="btn btn-sm btn-outline-primary"
+                                    disabled="@(!CanPick(line))"
+                                    @onclick="() => SelectLine(line)">
+                                Preparar
+                            </button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
 }
 
 @code {
@@ -102,21 +170,154 @@ else
 
     private Order? order;
     private IReadOnlyList<OrderLine> lines = Array.Empty<OrderLine>();
+
+    private OrderLine? selectedLine;
+    private decimal? quantityToPick;
+
     private bool isLoading = true;
+    private bool isSaving;
+    private bool requiresRefresh;
+
+    private string? successMessage;
+    private string? errorMessage;
 
     protected override async Task OnParametersSetAsync()
     {
-        isLoading = true;
-        lines = Array.Empty<OrderLine>();
+        CancelPick();
 
-        order = await OrderService.GetByStampAsync(Stamp);
-
-        if (order is not null)
+        try
         {
-            lines = await OrderService.GetLinesAsync(Stamp);
+            await LoadOrderAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load order {Stamp}", Stamp);
+
+            requiresRefresh = true;
+            errorMessage = "Não foi possível carregar a encomenda.";
+        }
+    }
+
+    private async Task LoadOrderAsync()
+    {
+        isLoading = true;
+
+        try
+        {
+            var loadedOrder = await OrderService.GetByStampAsync(Stamp);
+
+            var loadedLines = loadedOrder is not null
+                ? await OrderService.GetLinesAsync(Stamp)
+                : Array.Empty<OrderLine>();
+
+            order = loadedOrder;
+            lines = loadedLines;
+            requiresRefresh = false;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private bool CanPick(OrderLine line)
+    {
+        return order is not null
+            && order.Status != "Completed/Invoiced"
+            && line.RemainingToPick > 0
+            && !line.IsInconsistent
+            && !isSaving
+            && !requiresRefresh;
+    }
+
+    private void SelectLine(OrderLine line)
+    {
+        if (!CanPick(line))
+        {
+            return;
         }
 
-        isLoading = false;
+        selectedLine = line;
+        quantityToPick = null;
+        successMessage = null;
+        errorMessage = null;
+    }
+
+    private void CancelPick()
+    {
+        selectedLine = null;
+        quantityToPick = null;
+        successMessage = null;
+        errorMessage = null;
+    }
+
+    private async Task ConfirmPickAsync()
+    {
+        if (selectedLine is not { } line || !CanPick(line))
+        {
+            return;
+        }
+
+        errorMessage = null;
+        successMessage = null;
+
+        if (quantityToPick is not decimal quantity
+            || quantity <= 0)
+        {
+            errorMessage = "Introduz uma quantidade válida.";
+            return;
+        }
+
+        if (quantity > line.RemainingToPick)
+        {
+            errorMessage = "A quantidade ultrapassa o que falta preparar.";
+            return;
+        }
+
+        isSaving = true;
+
+        try
+        {
+            var totalPicked = await OrderService.PickLineAsync(
+                line.Stamp,
+                quantity);
+
+            selectedLine = null;
+            quantityToPick = null;
+
+            successMessage =
+                $"Preparação registada. Total preparado: {totalPicked:0.####}.";
+
+            try
+            {
+                await LoadOrderAsync();
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError(ex, "Failed to refresh order {Stamp}", Stamp);
+
+                requiresRefresh = true;
+                errorMessage =
+                    "Preparação registada, mas não foi possível atualizar os dados. Recarrega a página.";
+            }
+        }
+        catch (OrderOperationException ex)
+        {
+            errorMessage = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to pick line {Stamp}", line.Stamp);
+
+            errorMessage =
+                "Não foi possível confirmar a operação. Recarrega a página antes de repetir.";
+
+            requiresRefresh = true;
+        }
+        finally
+        {
+            isSaving = false;
+        }
     }
 
     private static string GetStatusLabel(string status)

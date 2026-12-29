@@ -88,4 +88,30 @@ public class OrderRepository
 
         return lines.ToList();
     }
+
+    public async Task<decimal> PickLineAsync(
+    string stamp,
+    int userId,
+    decimal quantity)
+    {
+        const string sql = """
+        SELECT app.pick_line(
+            @Stamp,
+            @UserId,
+            @Quantity
+        );
+        """;
+
+        await using var connection =
+            await _dataSource.OpenConnectionAsync();
+
+        return await connection.QuerySingleAsync<decimal>(
+            sql,
+            new
+            {
+                Stamp = stamp,
+                UserId = userId,
+                Quantity = quantity
+            });
+    }
 }
