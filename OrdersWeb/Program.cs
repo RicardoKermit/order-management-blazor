@@ -1,6 +1,8 @@
 using OrdersWeb.Components;
 using Npgsql;
 using Dapper;
+using OrdersWeb.Repositories;
+using OrdersWeb.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -15,6 +17,9 @@ var connectionString =
 
 builder.Services.AddSingleton<NpgsqlDataSource>(_ =>
     NpgsqlDataSource.Create(connectionString));
+
+builder.Services.AddScoped<OrderRepository>();
+builder.Services.AddScoped<OrderService>();
 
 var app = builder.Build();
 
