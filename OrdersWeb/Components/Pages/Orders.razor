@@ -1,5 +1,6 @@
 
 @page "/orders"
+@rendermode InteractiveServer
 @using OrdersWeb.Models
 @using OrdersWeb.Services
 @inject OrderService OrderService
@@ -12,51 +13,178 @@
 {
     <p>A carregar encomendas...</p>
 }
-else if (orders.Count == 0)
-{
-    <p>Não existem encomendas.</p>
-}
 else
 {
-    <p>Total de encomendas: @orders.Count</p>
+    var filteredOrders = GetFilteredOrders();
 
-    <table class="table table-striped table-hover">
-        <thead>
-            <tr>
-                <th>Número</th>
-                <th>Ano</th>
-                <th>N.º Cliente</th>
-                <th>Cliente</th>
-                <th>Data</th>
-                <th>Quantidade</th>
-                <th>Preparado</th>
-                <th>Estado</th>
-            </tr>
-        </thead>
+    <div class="row g-3 mb-4">
+        <div class="col-md-5">
+            <label class="form-label">Pesquisa</label>
+            <input type="text"
+                   class="form-control"
+                   placeholder="Encomenda ou cliente"
+                   @bind="searchText"
+                   @bind:event="oninput" />
+        </div>
 
-        <tbody>
-            @foreach (var order in orders)
-            {
-                <tr>
-                    <td>@order.Number</td>
-                    <td>@order.Year</td>
-                    <td>@order.CustomerNumber</td>
-                    <td>@order.CustomerName</td>
-                    <td>@order.OrderDate.ToString("dd/MM/yyyy")</td>
-                    <td>@order.OrderedQuantity</td>
-                    <td>@order.PickedQuantity</td>
-                    <td>@order.Status</td>
-                </tr>
-            }
-        </tbody>
-    </table>
+        <div class="col-md-3">
+            <label class="form-label">Estado</label>
+            <select class="form-select" @bind="selectedStatus">
+                <option value="">Todos</option>
+
+                @foreach (var status in orders.Select(o => o.Status)
+                                              .Distinct()
+                                              .OrderBy(s => s))
+                {
+                    <option value="@status">
+                        @GetStatusLabel(status)
+                    </option>
+                }
+            </select>
+        </div>
+
+        <div class="col-md-2">
+            <label class="form-label">Ano</label>
+            <select class="form-select" @bind="selectedYear">
+                <option value="">Todos</option>
+
+                @foreach (var year in orders.Select(o => o.Year)
+                                            .Distinct()
+                                            .OrderByDescending(y => y))
+                {
+                    <option value="@year">@year</option>
+                }
+            </select>
+        </div>
+
+        <div class="col-md-2 d-flex align-items-end">
+            <button type="button"
+                    class="btn btn-outline-secondary w-100"
+                    @onclick="ClearFilters">
+                Limpar filtros
+            </button>
+        </div>
+    </div>
+
+    <p>Encomendas: @filteredOrders.Count de @orders.Count</p>
+
+    @if (filteredOrders.Count == 0)
+    {
+        <div class="alert alert-info">
+            Não foram encontradas encomendas.
+        </div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-striped table-hover align-middle">
+                <thead>
+                    <tr>
+                        <th>Número</th>
+                        <th>Ano</th>
+                        <th>N.º Cliente</th>
+                        <th>Cliente</th>
+                        <th>Data</th>
+                        <th>Quantidade</th>
+                        <th>Preparado</th>
+                        <th>Estado</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    @foreach (var order in filteredOrders)
+                    {
+                        <tr>
+                            <td>@order.Number</td>
+                            <td>@order.Year</td>
+                            <td>@order.CustomerNumber</td>
+                            <td>@order.CustomerName</td>
+                            <td>@order.OrderDate.ToString("dd/MM/yyyy")</td>
+                            <td>@order.OrderedQuantity</td>
+                            <td>@order.PickedQuantity</td>
+                            <td>
+                                <span class="badge @GetStatusClass(order.Status)">
+                                    @GetStatusLabel(order.Status)
+                                </span>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
 }
 
 @code {
     private IReadOnlyList<Order>? orders;
 
+    private string searchText = string.Empty;
+    private string selectedStatus = string.Empty;
+    private string selectedYear = string.Empty;
+
     protected override async Task OnInitializedAsync()
     {
         orders = await OrderService.GetAllAsync();
+    }
+
+    private List<Order> GetFilteredOrders()
+    {
+        IEnumerable<Order> result = orders ?? Array.Empty<Order>();
+
+        if (!string.IsNullOrWhiteSpace(searchText))
+        {
+            var term = searchText.Trim();
+
+            result = result.Where(order =>
+                order.CustomerName.Contains(
+                    term, StringComparison.OrdinalIgnoreCase) ||
+                order.Number.ToString().Contains(term) ||
+                order.CustomerNumber.ToString().Contains(term));
+        }
+
+        if (!string.IsNullOrWhiteSpace(selectedStatus))
+        {
+            result = result.Where(order =>
+                order.Status == selectedStatus);
+        }
+
+        if (!string.IsNullOrWhiteSpace(selectedYear))
+        {
+            result = result.Where(order =>
+                order.Year.ToString() == selectedYear);
+        }
+
+        return result.ToList();
+    }
+
+    private void ClearFilters()
+    {
+        searchText = string.Empty;
+        selectedStatus = string.Empty;
+        selectedYear = string.Empty;
+    }
+
+    private static string GetStatusLabel(string status)
+    {
+        return status switch
+        {
+            "Open" => "Aberta",
+            "Partially prepared" => "Parcialmente preparada",
+            "Fully prepared" => "Preparada",
+            "Completed/Invoiced" => "Concluída/Faturada",
+            _ => status
+        };
+    }
+
+    private static string GetStatusClass(string status)
+    {
+        return status switch
+        {
+            "Open" => "bg-secondary",
+            "Partially prepared" => "bg-warning text-dark",
+            "Fully prepared" => "bg-primary",
+            "Completed/Invoiced" => "bg-success",
+            _ => "bg-secondary"
+        };
     }
 }
