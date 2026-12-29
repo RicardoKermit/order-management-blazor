@@ -36,14 +36,15 @@ public class OrderService
         return await _repository.GetLinesAsync(stamp);
     }
 
-    public async Task<decimal> PickLineAsync(
+    public async Task<decimal> ApplyLineActionAsync(
         string stamp,
+        OrderLineAction action,
         decimal quantity)
     {
         if (!_environment.IsDevelopment())
         {
             throw new OrderOperationException(
-                "A preparação de teste só está disponível em desenvolvimento.");
+                "Esta operação só está disponível em desenvolvimento.");
         }
 
         if (string.IsNullOrWhiteSpace(stamp))
@@ -60,10 +61,23 @@ public class OrderService
 
         try
         {
-            return await _repository.PickLineAsync(
-                stamp,
-                DemoUserId,
-                quantity);
+            return action switch
+            {
+                OrderLineAction.Pick =>
+                    await _repository.PickLineAsync(
+                        stamp, DemoUserId, quantity),
+
+                OrderLineAction.UndoPick =>
+                    await _repository.PickLineAsync(
+                        stamp, DemoUserId, -quantity),
+
+                OrderLineAction.Release =>
+                    await _repository.ReleaseLineAsync(
+                        stamp, DemoUserId, quantity),
+
+                _ => throw new OrderOperationException(
+                    "Operação desconhecida.")
+            };
         }
         catch (PostgresException ex) when (ex.SqlState == "P0001")
         {
@@ -75,10 +89,66 @@ public class OrderService
                 "Inconsistent line" => "A linha apresenta inconsistências.",
                 "Pick quantity outside allowed range" =>
                     "A quantidade ultrapassa o limite permitido.",
-                _ => "Não foi possível preparar o artigo."
+                "Release exceeds prepared quantity" =>
+                    "A quantidade a libertar ultrapassa a preparação disponível.",
+                "Quantity must be positive" =>
+                    "A quantidade tem de ser positiva.",
+                _ => "Não foi possível efetuar a operação."
             };
 
             throw new OrderOperationException(message, ex);
         }
     }
+
+
+    public async Task CloseOrderAsync(
+        string stamp,
+        string? reason,
+        bool confirmed)
+    {
+        if (!_environment.IsDevelopment())
+        {
+            throw new OrderOperationException(
+                "Esta operação só está disponível em desenvolvimento.");
+        }
+
+        if (string.IsNullOrWhiteSpace(stamp))
+        {
+            throw new OrderOperationException(
+                "A encomenda é inválida.");
+        }
+
+        if (!confirmed)
+        {
+            throw new OrderOperationException(
+                "É necessário confirmar o fecho da encomenda.");
+        }
+
+        reason = string.IsNullOrWhiteSpace(reason)
+            ? null
+            : reason.Trim();
+
+        try
+        {
+            await _repository.CloseOrderAsync(
+                stamp,
+                DemoUserId,
+                reason);
+        }
+        catch (PostgresException ex) when (ex.SqlState == "P0001")
+        {
+            var message = ex.MessageText switch
+            {
+                "Order not found" => "Encomenda não encontrada.",
+                "Order already closed" => "A encomenda já está fechada.",
+                "User not active" => "O utilizador não está ativo.",
+                "Reason is required when closing an incomplete order" =>
+                    "É obrigatório indicar o motivo para fechar uma encomenda incompleta.",
+                _ => "Não foi possível fechar a encomenda."
+            };
+
+            throw new OrderOperationException(message, ex);
+        }
+    }
+
 }

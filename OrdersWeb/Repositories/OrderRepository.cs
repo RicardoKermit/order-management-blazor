@@ -114,4 +114,58 @@ public class OrderRepository
                 Quantity = quantity
             });
     }
+
+
+    public async Task<decimal> ReleaseLineAsync(
+        string stamp,
+        int userId,
+        decimal quantity)
+    {
+        const string sql = """
+        SELECT app.release_line(
+            @Stamp,
+            @UserId,
+            @Quantity
+        );
+        """;
+
+        await using var connection =
+            await _dataSource.OpenConnectionAsync();
+
+        return await connection.QuerySingleAsync<decimal>(
+            sql,
+            new
+            {
+                Stamp = stamp,
+                UserId = userId,
+                Quantity = quantity
+            });
+    }
+
+    public async Task CloseOrderAsync(
+    string stamp,
+    int userId,
+    string? reason)
+    {
+        const string sql = """
+        SELECT app.close_order(
+            @Stamp,
+            @UserId,
+            @Reason
+        );
+        """;
+
+        await using var connection =
+            await _dataSource.OpenConnectionAsync();
+
+        await connection.ExecuteAsync(
+            sql,
+            new
+            {
+                Stamp = stamp,
+                UserId = userId,
+                Reason = reason
+            });
+    }
+
 }
