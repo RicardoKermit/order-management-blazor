@@ -1,63 +1,32 @@
-using OrdersWeb.Components;
+using System.Globalization;
 using Npgsql;
-using Dapper;
+using OrdersWeb.Components;
 using OrdersWeb.Repositories;
 using OrdersWeb.Services;
 
+var culture = CultureInfo.GetCultureInfo("pt-PT");
+CultureInfo.DefaultThreadCurrentCulture = culture;
+CultureInfo.DefaultThreadCurrentUICulture = culture;
+
 var builder = WebApplication.CreateBuilder(args);
+var connectionString = builder.Configuration.GetConnectionString("OrdersDb")
+    ?? throw new InvalidOperationException("Set ConnectionStrings:OrdersDb using dotnet user-secrets.");
 
-// Add services to the container.
-builder.Services.AddRazorComponents()
-    .AddInteractiveServerComponents();
-
-var connectionString =
-    builder.Configuration.GetConnectionString("OrdersDb")
-    ?? throw new InvalidOperationException(
-        "Database connection string is missing.");
-
-builder.Services.AddSingleton<NpgsqlDataSource>(_ =>
-    NpgsqlDataSource.Create(connectionString));
-
+builder.Services.AddRazorComponents().AddInteractiveServerComponents();
+builder.Services.AddSingleton<NpgsqlDataSource>(_ => NpgsqlDataSource.Create(connectionString));
 builder.Services.AddScoped<OrderRepository>();
+builder.Services.AddScoped<CustomerRepository>();
+builder.Services.AddScoped<ProductRepository>();
 builder.Services.AddScoped<OrderService>();
+builder.Services.AddScoped<CatalogService>();
 
 var app = builder.Build();
-
-// Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())
 {
-    app.UseExceptionHandler("/Error", createScopeForErrors: true);
-    // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
-    app.UseHsts();
+    app.UseExceptionHandler("/Error");
 }
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
-app.UseHttpsRedirection();
-
+app.UseStaticFiles();
 app.UseAntiforgery();
-
-app.MapStaticAssets();
-app.MapRazorComponents<App>()
-    .AddInteractiveServerRenderMode();
-
-
-if (app.Environment.IsDevelopment())
-{
-    app.MapGet("/db-test", async (NpgsqlDataSource dataSource) =>
-    {
-        await using var connection =
-            await dataSource.OpenConnectionAsync();
-
-        const string sql = "SELECT COUNT(*) FROM app.v_orders;";
-
-        var total = await connection.ExecuteScalarAsync<long>(sql);
-
-        return Results.Ok(new
-        {
-            Connected = true,
-            TotalOrders = total
-        });
-    });
-}
-
-
+app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 app.Run();

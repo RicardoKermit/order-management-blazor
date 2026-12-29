@@ -1,0 +1,49 @@
+@page "/products"
+@inject CatalogService Catalog
+@inject ILogger<Products> Logger
+<PageTitle>Artigos | Orders Lab</PageTitle>
+<div class="page-heading"><div><h1>Artigos</h1><p>Stock, reservas e disponibilidade do armazém 1.</p></div></div>
+<section class="panel">
+    <div class="search-bar">
+        <label>Pesquisa<input placeholder="Referência ou designação" @bind="search" /></label>
+        <button class="btn primary" disabled="@busy" @onclick="LoadAsync">Pesquisar</button>
+        <button class="btn secondary" disabled="@busy" @onclick="ResetAsync">Limpar</button>
+    </div>
+</section>
+@if (error is not null) { <div class="alert error">@error</div> }
+@if (busy) { <p class="muted">A carregar artigos…</p> }
+else
+{
+    <section class="panel table-panel">
+        <div class="panel-heading"><h2>Artigos</h2><span class="muted">@items.Count resultados (máx. 100)</span></div>
+        @if (items.Count == 0) { <p class="empty">Não foram encontrados artigos.</p> }
+        else
+        {
+            <div class="table-wrap"><table><thead><tr><th>Referência</th><th>Designação</th><th class="numeric">Stock</th><th class="numeric">Reservado</th><th class="numeric">Disponível</th><th class="numeric">Preço s/ IVA</th><th></th></tr></thead>
+                <tbody>@foreach (var product in items)
+                {
+                    <tr><td>@product.Reference</td><td><strong>@product.Description</strong>
+                        @if(product.IsBlocked) { <span class="tag danger">Bloqueado</span> }</td>
+                        <td class="numeric">@Display.Qty(product.Stock)</td><td class="numeric">@Display.Qty(product.Reserved)</td>
+                        <td class="numeric"><span class="@(product.Available > 0 ? "tag success" : "tag warning")">@Display.Qty(product.Available)</span></td>
+                        <td class="numeric">@Display.UnitPrice(product.TablePrice)</td><td><a class="btn secondary compact" href="@Display.ProductLink(product.Reference)">Ficha</a></td></tr>
+                }</tbody>
+            </table></div>
+        }
+    </section>
+}
+@code {
+    private string search = "";
+    private IReadOnlyList<Product> items = [];
+    private bool busy;
+    private string? error;
+    protected override Task OnInitializedAsync() => LoadAsync();
+    private async Task LoadAsync()
+    {
+        busy = true; error = null;
+        try { items = await Catalog.SearchProductsAsync(search); }
+        catch (Exception ex) { Logger.LogError(ex, "Failed to list products"); error = "Não foi possível carregar os artigos."; items = []; }
+        finally { busy = false; }
+    }
+    private async Task ResetAsync() { search = ""; await LoadAsync(); }
+}

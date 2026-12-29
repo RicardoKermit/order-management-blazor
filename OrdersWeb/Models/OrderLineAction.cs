@@ -1,8 +1,2 @@
 namespace OrdersWeb.Models;
-
-public enum OrderLineAction
-{
-    Pick,
-    UndoPick,
-    Release
-}
+public enum OrderLineAction { Pick, UndoPick, Release }

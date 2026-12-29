@@ -1,190 +1,86 @@
+@page "/"
 @page "/orders"
-@rendermode InteractiveServer
-@using OrdersWeb.Models
-@using OrdersWeb.Services
 @inject OrderService OrderService
+@inject ILogger<Orders> Logger
+<PageTitle>Encomendas | Orders Lab</PageTitle>
 
-<PageTitle>Encomendas</PageTitle>
-
-<h1>Encomendas</h1>
-
-@if (orders is null)
-{
-    <p>A carregar encomendas...</p>
-}
-else
-{
-    var filteredOrders = GetFilteredOrders();
-
-    <div class="row g-3 mb-4">
-        <div class="col-md-5">
-            <label class="form-label">Pesquisa</label>
-            <input type="text" class="form-control" placeholder="Encomenda ou cliente" @bind="searchText"
-                   @bind:event="oninput" />
-        </div>
-
-        <div class="col-md-3">
-            <label class="form-label">Estado</label>
-            <select class="form-select" @bind="selectedStatus">
-                <option value="">Todos</option>
-
-                @foreach (var status in orders.Select(o => o.Status)
-                                              .Distinct()
-                                              .OrderBy(s => s))
-                {
-                    <option value="@status">
-                        @GetStatusLabel(status)
-                    </option>
-                }
-            </select>
-        </div>
-
-        <div class="col-md-2">
-            <label class="form-label">Ano</label>
-            <select class="form-select" @bind="selectedYear">
-                <option value="">Todos</option>
-
-                @foreach (var year in orders.Select(o => o.Year)
-                                            .Distinct()
-                                            .OrderByDescending(y => y))
-                {
-                    <option value="@year">@year</option>
-                }
-            </select>
-        </div>
-
-        <div class="col-md-2 d-flex align-items-end">
-            <button type="button" class="btn btn-outline-secondary w-100" @onclick="ClearFilters">
-                Limpar filtros
-            </button>
-        </div>
+<div class="page-heading">
+    <div><h1>Encomendas</h1><p>Consulta, preparação e libertação de artigos.</p></div>
+    <a class="btn primary" href="/orders/new">Nova encomenda</a>
+</div>
+<section class="panel">
+    <div class="filter-grid">
+        <label>Pesquisa<input placeholder="Número ou cliente" @bind="filter.Search" /></label>
+        <label>Estado<select @bind="filter.Status">
+            <option value="Active">Não concluídas</option><option value="">Todas</option>
+            <option value="Open">Em aberto</option><option value="Partially prepared">Parcialmente preparada</option>
+            <option value="Fully prepared">Totalmente preparada</option><option value="Completed/Invoiced">Concluída/Faturada</option>
+        </select></label>
+        <label>De<input type="date" @bind="filter.From" /></label>
+        <label>Até<input type="date" @bind="filter.To" /></label>
+        <div class="actions"><button type="button" class="btn primary" disabled="@busy" @onclick="SearchAsync">Pesquisar</button>
+            <button type="button" class="btn secondary" disabled="@busy" @onclick="ResetAsync">Limpar</button></div>
     </div>
-
-    <p>Encomendas: @filteredOrders.Count de @orders.Count</p>
-
-    @if (filteredOrders.Count == 0)
-    {
-        <div class="alert alert-info">
-            Não foram encontradas encomendas.
-        </div>
-    }
-    else
-    {
-        <div class="table-responsive">
-            <table class="table table-striped table-hover align-middle">
-                <thead>
-                    <tr>
-                        <th>Número</th>
-                        <th>Ano</th>
-                        <th>N.º Cliente</th>
-                        <th>Cliente</th>
-                        <th>Data</th>
-                        <th>Quantidade</th>
-                        <th>Preparado</th>
-                        <th>Estado</th>
-                        <th>Ações</th>
-                    </tr>
-                </thead>
-
-                <tbody>
-                    @foreach (var order in filteredOrders)
-                    {
-                        <tr>
-                            <td>@order.Number</td>
-                            <td>@order.Year</td>
-                            <td>@order.CustomerNumber</td>
-                            <td>@order.CustomerName</td>
-                            <td>@order.OrderDate.ToString("dd/MM/yyyy")</td>
-                            <td>@order.OrderedQuantity</td>
-                            <td>@order.PickedQuantity</td>
-                            <td>
-                                <span class="badge @GetStatusClass(order.Status)">
-                                    @GetStatusLabel(order.Status)
-                                </span>
-                            </td>
-                            <td>
-                                <a class="btn btn-sm btn-outline-primary" href="@($"/orders/{Uri.EscapeDataString(order.Stamp)}")">
-                                    Ver detalhes
-                                </a>
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
-    }
+</section>
+@if (error is not null) { <div class="alert error" role="alert">@error</div> }
+@if (busy) { <p class="muted" role="status">A carregar encomendas…</p> }
+else if (result is not null)
+{
+    <section class="panel table-panel">
+        <div class="panel-heading"><h2>Resultados</h2><span class="muted">@result.Total encomendas</span></div>
+        @if (result.Items.Count == 0) { <div class="empty">Não foram encontradas encomendas.</div> }
+        else
+        {
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Encomenda</th><th>Cliente</th><th>Data</th><th>Preparação</th><th>Estado</th><th class="numeric">Total c/ IVA</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var order in result.Items)
+                        {
+                            <tr>
+                                <td><strong>@order.Number/@order.Year</strong></td>
+                                <td>@order.CustomerName <small class="muted block">N.º @order.CustomerNumber</small></td>
+                                <td>@Display.Date(order.OrderDate)</td>
+                                <td><small>@Display.Qty(order.PickedQuantity) / @Display.Qty(order.OrderedQuantity)</small>
+                                    <progress value="@order.PickedQuantity" max="@Math.Max(order.OrderedQuantity, 1m)"></progress></td>
+                                <td><span class="@Display.StatusClass(order.Status)">@Display.Status(order.Status)</span>
+                                    @if (order.PartiallyBilled) { <small class="muted block">Parcialmente faturada</small> }
+                                    @if (order.HasInconsistency) { <span class="tag danger">Inconsistente</span> }</td>
+                                <td class="numeric">@Display.Money(order.TotalGross)</td>
+                                <td><a class="btn compact secondary" href="@Display.OrderLink(order.Stamp)">Detalhes</a></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <div class="pagination"><button class="btn secondary compact" disabled="@(page <= 1 || busy)" @onclick="() => ChangePageAsync(-1)">Anterior</button>
+                <span>Página @(page) de @Math.Max(1L, (result.Total + PageSize - 1) / PageSize)</span>
+                <button class="btn secondary compact" disabled="@(page * PageSize >= result.Total || busy)" @onclick="() => ChangePageAsync(1)">Seguinte</button></div>
+        }
+    </section>
 }
 
 @code {
-    private IReadOnlyList<Order>? orders;
+    private const int PageSize = 25;
+    private OrderFilter filter = new();
+    private PageResult<Order>? result;
+    private int page = 1;
+    private bool busy;
+    private string? error;
 
-    private string searchText = string.Empty;
-    private string selectedStatus = string.Empty;
-    private string selectedYear = string.Empty;
+    protected override Task OnInitializedAsync() => LoadAsync();
 
-    protected override async Task OnInitializedAsync()
+    private async Task LoadAsync()
     {
-        orders = await OrderService.GetAllAsync();
+        busy = true;
+        error = null;
+        try { result = await OrderService.SearchAsync(filter, page, PageSize); }
+        catch (OrderOperationException ex) { result = null; error = ex.Message; }
+        catch (Exception ex) { Logger.LogError(ex, "Failed to list orders"); result = null; error = "Não foi possível carregar as encomendas."; }
+        finally { busy = false; }
     }
 
-    private List<Order> GetFilteredOrders()
-    {
-        IEnumerable<Order> result = orders ?? Array.Empty<Order>();
-
-        if (!string.IsNullOrWhiteSpace(searchText))
-        {
-            var term = searchText.Trim();
-
-            result = result.Where(order =>
-                order.CustomerName.Contains(
-                    term, StringComparison.OrdinalIgnoreCase) ||
-                order.Number.ToString().Contains(term) ||
-                order.CustomerNumber.ToString().Contains(term));
-        }
-
-        if (!string.IsNullOrWhiteSpace(selectedStatus))
-        {
-            result = result.Where(order =>
-                order.Status == selectedStatus);
-        }
-
-        if (!string.IsNullOrWhiteSpace(selectedYear))
-        {
-            result = result.Where(order =>
-                order.Year.ToString() == selectedYear);
-        }
-
-        return result.ToList();
-    }
-
-    private void ClearFilters()
-    {
-        searchText = string.Empty;
-        selectedStatus = string.Empty;
-        selectedYear = string.Empty;
-    }
-
-    private static string GetStatusLabel(string status)
-    {
-        return status switch
-        {
-            "Open" => "Aberta",
-            "Partially prepared" => "Parcialmente preparada",
-            "Fully prepared" => "Preparada",
-            "Completed/Invoiced" => "Concluída/Faturada",
-            _ => status
-        };
-    }
-
-    private static string GetStatusClass(string status)
-    {
-        return status switch
-        {
-            "Open" => "bg-secondary",
-            "Partially prepared" => "bg-warning text-dark",
-            "Fully prepared" => "bg-primary",
-            "Completed/Invoiced" => "bg-success",
-            _ => "bg-secondary"
-        };
-    }
+    private async Task SearchAsync() { page = 1; await LoadAsync(); }
+    private async Task ResetAsync() { filter = new(); page = 1; await LoadAsync(); }
+    private async Task ChangePageAsync(int direction) { page = Math.Max(1, page + direction); await LoadAsync(); }
 }

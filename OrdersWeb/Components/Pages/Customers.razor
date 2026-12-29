@@ -1,0 +1,50 @@
+@page "/customers"
+@inject CatalogService Catalog
+@inject ILogger<Customers> Logger
+<PageTitle>Clientes | Orders Lab</PageTitle>
+<div class="page-heading"><div><h1>Clientes</h1><p>Consulta de fichas de clientes.</p></div></div>
+<section class="panel">
+    <div class="search-bar">
+        <label>Pesquisa<input placeholder="Nome, número ou NIF" @bind="search" /></label>
+        <button class="btn primary" disabled="@busy" @onclick="LoadAsync">Pesquisar</button>
+        <button class="btn secondary" disabled="@busy" @onclick="ResetAsync">Limpar</button>
+    </div>
+</section>
+@if (error is not null) { <div class="alert error" role="alert">@error</div> }
+@if (busy) { <p class="muted">A carregar clientes…</p> }
+else
+{
+    <section class="panel table-panel">
+        <div class="panel-heading"><h2>Clientes</h2><span class="muted">@items.Count resultados (máx. 100)</span></div>
+        @if (items.Count == 0) { <p class="empty">Não foram encontrados clientes.</p> }
+        else
+        {
+            <div class="table-wrap"><table>
+                <thead><tr><th>Número</th><th>Nome</th><th>NIF</th><th>Localidade</th><th>Email</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var customer in items)
+                    {
+                        <tr><td>@customer.Number / @customer.Establishment</td><td><strong>@customer.Name</strong></td>
+                            <td>@customer.TaxNumber</td><td>@customer.City</td><td>@customer.Email</td>
+                            <td><a class="btn secondary compact" href="@Display.CustomerLink(customer.Number, customer.Establishment)">Ficha</a></td></tr>
+                    }
+                </tbody>
+            </table></div>
+        }
+    </section>
+}
+@code {
+    private string search = "";
+    private IReadOnlyList<Customer> items = [];
+    private bool busy;
+    private string? error;
+    protected override Task OnInitializedAsync() => LoadAsync();
+    private async Task LoadAsync()
+    {
+        busy = true; error = null;
+        try { items = await Catalog.SearchCustomersAsync(search); }
+        catch (Exception ex) { Logger.LogError(ex, "Failed to list customers"); items = []; error = "Não foi possível consultar os clientes."; }
+        finally { busy = false; }
+    }
+    private async Task ResetAsync() { search = ""; await LoadAsync(); }
+}

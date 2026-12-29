@@ -1,0 +1,249 @@
+@page "/orders/{Stamp}"
+@inject OrderService OrderService
+@inject ILogger<OrderDetailPage> Logger
+<PageTitle>Detalhes da encomenda | Orders Lab</PageTitle>
+<a class="back-link" href="/orders">← Encomendas</a>
+@if (error is not null) { <div class="alert error" role="alert">@error</div> }
+@if (success is not null) { <div class="alert success" role="status">@success</div> }
+@if (needsRefresh) { <button class="btn secondary" disabled="@saving" @onclick="RefreshAsync">Recarregar dados</button> }
+@if (loading) { <p class="muted">A carregar encomenda…</p> }
+else if (details is null)
+{
+    @if (!needsRefresh) { <h1>Encomenda não encontrada</h1> }
+}
+else
+{
+    var header = details.Header;
+    <div class="page-heading">
+        <div><h1>Encomenda @header.Number/@header.Year</h1>
+            <p><a href="@Display.CustomerLink(header.CustomerNumber, header.Establishment)">@header.CustomerName</a> · @Display.Date(header.OrderDate)</p></div>
+        <span class="@Display.StatusClass(header.Status)">@Display.Status(header.Status)</span>
+    </div>
+    @if (header.HasInconsistency) { <div class="alert error">Existem linhas inconsistentes. As respetivas operações estão bloqueadas.</div> }
+    @if (header.PartiallyBilled) { <div class="alert info">Encomenda parcialmente faturada.</div> }
+    <div class="metrics">
+        <div class="metric"><span>Pedido</span><strong>@Display.Qty(header.OrderedQuantity)</strong></div>
+        <div class="metric"><span>Preparado</span><strong>@Display.Qty(header.PickedQuantity)</strong></div>
+        <div class="metric"><span>Libertado</span><strong>@Display.Qty(header.ReleasedQuantity)</strong></div>
+        <div class="metric"><span>Faturado</span><strong>@Display.Qty(header.BilledQuantity)</strong></div>
+    </div>
+    <section class="panel">
+        <div class="panel-heading"><h2>Preparação</h2><strong>@Display.Qty(header.PickedQuantity) / @Display.Qty(header.OrderedQuantity)</strong></div>
+        <progress value="@header.PickedQuantity" max="@Math.Max(1m, header.OrderedQuantity)"></progress>
+        <div class="split"><span class="muted">Total sem IVA: @Display.Money(header.TotalNet)</span><strong>Total com IVA: @Display.Money(header.TotalGross)</strong></div>
+        <div class="actions">
+            <button type="button" class="btn secondary" disabled="@saving" @onclick="RefreshAsync">Atualizar</button>
+            <button type="button" class="btn primary" disabled="@(!CanReleaseAll || bulkReleasing)" @onclick="OpenBulkRelease">Libertar tudo o que está preparado</button>
+            <button type="button" class="btn danger" disabled="@(!CanComplete || closing)" @onclick="OpenClose">Concluir encomenda</button>
+        </div>
+    </section>
+    @if (bulkReleasing)
+    {
+        <section class="panel action-panel">
+            <h2>Libertar artigos preparados</h2>
+            <p>Serão libertadas @Display.Qty(bulkLines.Sum(l => l.RemainingToRelease)) unidades em @bulkLines.Count linhas. Esta operação não emite uma fatura.</p>
+            <div class="actions">
+                <button type="button" class="btn primary" disabled="@(!CanReleaseAll)" @onclick="ConfirmBulkReleaseAsync">Confirmar libertação</button>
+                <button type="button" class="btn secondary" disabled="@saving" @onclick="ClearForms">Cancelar</button>
+            </div>
+        </section>
+    }
+    @if (closing)
+    {
+        <section class="panel action-panel">
+            <h2>Concluir encomenda</h2>
+            <div class="alert warning">O fecho impede novas preparações e libertações. As reservas não faturadas serão libertadas.</div>
+            @if (details.Lines.Any(l => l.RemainingToPick > 0)) { <div class="alert error">Existem artigos por preparar. É obrigatório indicar o motivo.</div> }
+            @if (details.Lines.Any(l => l.RemainingToRelease > 0)) { <div class="alert warning">Existem artigos preparados ainda não libertados.</div> }
+            @if (details.Lines.Any(l => l.ReleasedQuantity > l.BilledQuantity)) { <div class="alert warning">Existem quantidades libertadas ainda não faturadas. O fecho não emite faturas.</div> }
+            <label>Motivo<textarea rows="3" @bind="closeReason" disabled="@saving"></textarea></label>
+            <label class="check"><input type="checkbox" @bind="confirmed" disabled="@saving" /> Confirmo e autorizo o fecho.</label>
+            <div class="actions"><button type="button" class="btn danger" disabled="@(!confirmed || !CanComplete)" @onclick="ConfirmCloseAsync">Confirmar fecho</button>
+                <button type="button" class="btn secondary" disabled="@saving" @onclick="ClearForms">Cancelar</button></div>
+        </section>
+    }
+    @if (selectedLine is not null)
+    {
+        <section class="panel action-panel">
+            <div class="panel-heading"><h2>@ActionLabel(selectedAction)</h2><span class="tag info">@selectedLine.Reference</span></div>
+            <p>@selectedLine.Description · Limite da operação: <strong>@Display.Qty(ActionLimit(selectedLine, selectedAction))</strong></p>
+            @if (selectedAction == OrderLineAction.Pick && Shortage(selectedLine) > 0)
+            {
+                <div class="alert warning">Disponibilidade indicativa insuficiente: faltam @Display.Qty(Shortage(selectedLine)) unidades para completar a linha.</div>
+            }
+            <div class="search-bar">
+                <label>Quantidade<input type="number" step="0.0001" min="0.0001" @bind="quantity" disabled="@saving" /></label>
+                <button type="button" class="btn secondary" disabled="@saving" @onclick="UseMaximum">Quantidade máxima</button>
+                <button type="button" class="btn primary" disabled="@saving" @onclick="ConfirmActionAsync">Confirmar</button>
+                <button type="button" class="btn secondary" disabled="@saving" @onclick="ClearForms">Cancelar</button>
+            </div>
+        </section>
+    }
+    <section class="panel table-panel">
+        <div class="panel-heading"><h2>Artigos</h2><span class="muted">@details.Lines.Count linhas</span></div>
+        <div class="table-wrap">
+            <table class="wide-table">
+                <thead><tr><th>Artigo</th><th>Arm.</th><th>Pedido</th><th>Preparado</th><th>Libertado</th><th>Faturado</th>
+                    <th>Por preparar</th><th>Por libertar</th><th>Stock</th><th>Reserva global arm.</th><th>Disp. linha</th><th>Disponibilidade</th><th>Preço s/ IVA</th><th>Ações</th></tr></thead>
+                <tbody>
+                    @foreach (var line in details.Lines)
+                    {
+                        <tr class="@(line.IsInconsistent ? "inconsistent" : "")">
+                            <td><a href="@Display.ProductLink(line.Reference)">@line.Reference</a><small class="block">@line.Description</small></td>
+                            <td>@line.Warehouse</td><td>@Display.Qty(line.OrderedQuantity)</td><td>@Display.Qty(line.PickedQuantity)</td>
+                            <td>@Display.Qty(line.ReleasedQuantity)</td><td>@Display.Qty(line.BilledQuantity)</td>
+                            <td>@Display.Qty(line.RemainingToPick)</td><td>@Display.Qty(line.RemainingToRelease)</td>
+                            <td>@Display.Qty(line.WarehouseStock)</td><td>@Display.Qty(line.WarehouseReserved)</td><td>@Display.Qty(line.AvailableForLine)</td>
+                            <td>
+                                @if (line.IsInconsistent) { <span class="tag danger">Inconsistente</span> }
+                                else if (line.RemainingToPick <= 0) { <span class="tag success">Preparada</span> }
+                                else if (Shortage(line) > 0) { <span class="tag warning">Em falta: @Display.Qty(Shortage(line))</span> }
+                                else { <span class="tag success">Disponível</span> }
+                            </td>
+                            <td>@Display.UnitPrice(line.UnitPrice)<small class="block muted">@Display.Origin(line.PriceOrigin)</small></td>
+                            <td><div class="line-actions">
+                                <button type="button" class="btn compact primary" disabled="@(!CanApply(line, OrderLineAction.Pick))" @onclick="() => SelectLine(line, OrderLineAction.Pick)">Preparar</button>
+                                <button type="button" class="btn compact secondary" disabled="@(!CanApply(line, OrderLineAction.UndoPick))" @onclick="() => SelectLine(line, OrderLineAction.UndoPick)">Corrigir</button>
+                                <button type="button" class="btn compact secondary" disabled="@(!CanApply(line, OrderLineAction.Release))" @onclick="() => SelectLine(line, OrderLineAction.Release)">Libertar</button>
+                            </div></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+    <section class="panel table-panel">
+        <div class="panel-heading"><h2>Histórico de operações</h2><span class="muted">@details.History.Count registos</span></div>
+        @if (details.History.Count == 0) { <p class="empty">Não existem registos.</p> }
+        else
+        {
+            <div class="table-wrap"><table>
+                <thead><tr><th>Data / hora</th><th>Utilizador de teste</th><th>Ação</th><th>Artigo</th><th>Quantidade</th><th>Motivo</th></tr></thead>
+                <tbody>@foreach (var entry in details.History)
+                {
+                    <tr><td>@Display.When(entry.CreatedAt)</td><td>@entry.UserName</td><td>@Display.Action(entry.Action)</td><td>@(entry.Reference ?? "—")</td>
+                        <td>@(entry.Quantity is decimal q ? Display.Qty(q) : "—")</td><td>@(entry.Details ?? "—")</td></tr>
+                }</tbody>
+            </table></div>
+        }
+    </section>
+}
+
+@code {
+    [Parameter] public string Stamp { get; set; } = "";
+    private OrderDetails? details;
+    private OrderLine? selectedLine;
+    private OrderLineAction selectedAction;
+    private decimal? quantity;
+    private bool loading, saving, needsRefresh, closing, confirmed, bulkReleasing;
+    private List<OrderLine> bulkLines = [];
+    private string closeReason = "";
+    private string? error, success;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        details = null; ClearForms(); await RefreshAsync();
+    }
+    private async Task RefreshAsync()
+    {
+        loading = true; error = null; success = null; ClearForms();
+        try { await ReloadAsync(); }
+        catch (Exception ex) { Logger.LogError(ex, "Failed to load order {Stamp}", Stamp); needsRefresh = true; error = "Não foi possível carregar a encomenda."; }
+        finally { loading = false; }
+    }
+    private async Task ReloadAsync()
+    {
+        details = await OrderService.GetDetailsAsync(Stamp);
+        needsRefresh = false;
+    }
+    private bool CanClose => details is not null && details.Header.Status != "Completed/Invoiced" && !saving && !needsRefresh;
+    private bool CanComplete => CanClose && details is not null && !details.Header.HasInconsistency;
+    private bool CanReleaseAll => CanClose && !closing && details is not null
+        && !details.Header.HasInconsistency && details.Lines.Any(l => l.RemainingToRelease > 0);
+    private bool CanApply(OrderLine line, OrderLineAction action) =>
+        CanClose && !closing && !bulkReleasing && !line.IsInconsistent && ActionLimit(line, action) > 0;
+    private static decimal ActionLimit(OrderLine line, OrderLineAction action) => action == OrderLineAction.Pick
+        ? line.RemainingToPick : line.RemainingToRelease;
+    private static decimal Shortage(OrderLine line) => Math.Max(0, line.RemainingToPick - line.AvailableForLine);
+    private static string ActionLabel(OrderLineAction action) => action switch
+    {
+        OrderLineAction.Pick => "Preparar artigo",
+        OrderLineAction.UndoPick => "Corrigir preparação",
+        OrderLineAction.Release => "Libertar para faturação",
+        _ => ""
+    };
+    private void ClearForms() { selectedLine = null; quantity = null; closing = false; bulkReleasing = false; bulkLines = []; confirmed = false; closeReason = ""; }
+    private void OpenClose() { if (!CanComplete) return; ClearForms(); error = null; success = null; closing = true; }
+    private void OpenBulkRelease()
+    {
+        if (!CanReleaseAll || details is null) return;
+        ClearForms(); error = null; success = null;
+        bulkLines = details.Lines.Where(l => l.RemainingToRelease > 0).ToList();
+        bulkReleasing = true;
+    }
+    private async Task ConfirmBulkReleaseAsync()
+    {
+        if (!bulkReleasing || !CanReleaseAll || details is null) return;
+        var stamp = details.Header.Stamp;
+        var lines = bulkLines.ToList();
+        await ExecuteWriteAsync(async () =>
+        {
+            var total = await OrderService.ReleaseOrderAsync(stamp, lines);
+            return $"Foram libertadas {Display.Qty(total)} unidades.";
+        });
+    }
+    private void SelectLine(OrderLine line, OrderLineAction action)
+    {
+        if (!CanApply(line, action)) return;
+        ClearForms(); error = null; success = null; selectedLine = line; selectedAction = action;
+        if (action == OrderLineAction.Release) quantity = ActionLimit(line, action);
+    }
+    private void UseMaximum() { if (selectedLine is not null) quantity = ActionLimit(selectedLine, selectedAction); }
+    private async Task ConfirmActionAsync()
+    {
+        if (selectedLine is not { } line || !CanApply(line, selectedAction)) return;
+        if (quantity is not decimal q || q <= 0 || q > ActionLimit(line, selectedAction))
+        { error = "Introduz uma quantidade dentro do limite da operação."; return; }
+        var action = selectedAction;
+        await ExecuteWriteAsync(async () =>
+        {
+            var total = await OrderService.ApplyLineActionAsync(line.Stamp, action, q);
+            return action == OrderLineAction.Release ? $"Total libertado: {Display.Qty(total)}." : $"Total preparado: {Display.Qty(total)}.";
+        });
+    }
+    private async Task ConfirmCloseAsync()
+    {
+        if (!closing || !CanComplete || !confirmed || details is null) return;
+        if (details.Lines.Any(l => l.RemainingToPick > 0) && string.IsNullOrWhiteSpace(closeReason))
+        { error = "Indica o motivo do fecho."; return; }
+        var stamp = details.Header.Stamp;
+        await ExecuteWriteAsync(async () =>
+        {
+            await OrderService.CloseOrderAsync(stamp, closeReason, confirmed);
+            return "Encomenda concluída com sucesso.";
+        });
+    }
+    private async Task ExecuteWriteAsync(Func<Task<string>> operation)
+    {
+        if (saving) return;
+        saving = true; error = null; success = null;
+        try
+        {
+            success = await operation();
+            ClearForms();
+            try { await ReloadAsync(); }
+            catch (Exception ex)
+            {
+                Logger.LogError(ex, "Operation committed but refresh failed");
+                needsRefresh = true; error = "Operação registada, mas os dados não foram atualizados. Recarrega a página.";
+            }
+        }
+        catch (OrderOperationException ex) { error = ex.Message; }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Unconfirmed order operation");
+            needsRefresh = true; error = "Não foi possível confirmar a operação. Recarrega os dados antes de repetir.";
+        }
+        finally { saving = false; }
+    }
+}

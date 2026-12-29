@@ -1,0 +1,50 @@
+@page "/customers/{Number:int}/{Establishment:int}"
+@inject CatalogService Catalog
+@inject ILogger<CustomerDetails> Logger
+<PageTitle>Ficha de cliente | Orders Lab</PageTitle>
+<a class="back-link" href="/customers">← Clientes</a>
+@if (busy) { <p>A carregar cliente…</p> }
+else if (error is not null) { <div class="alert error">@error</div> }
+else if (customer is null) { <h1>Cliente não encontrado</h1> }
+else
+{
+    <div class="page-heading"><div><h1>@customer.Name</h1><p>Cliente @customer.Number · Estabelecimento @customer.Establishment</p></div>
+        <a class="btn primary" href="@($"/orders/new?customer={customer.Number}&estab={customer.Establishment}")">Nova encomenda</a></div>
+    <section class="panel"><h2>Ficha</h2><dl class="facts">
+        <div><dt>NIF</dt><dd>@(customer.TaxNumber ?? "—")</dd></div>
+        <div><dt>Email</dt><dd>@(customer.Email ?? "—")</dd></div>
+        <div><dt>Telefone</dt><dd>@(customer.Phone ?? "—")</dd></div>
+        <div><dt>Morada</dt><dd>@(customer.Address ?? "—")</dd></div>
+        <div><dt>Código postal</dt><dd>@(customer.PostalCode ?? "—")</dd></div>
+        <div><dt>Localidade</dt><dd>@(customer.City ?? "—")</dd></div>
+    </dl></section>
+    <section class="panel table-panel">
+        <div class="panel-heading"><h2>Últimas encomendas</h2><span class="muted">Até 20 documentos</span></div>
+        @if (orders.Count == 0) { <p class="empty">Não existem encomendas.</p> }
+        else
+        {
+            <div class="table-wrap"><table><thead><tr><th>Encomenda</th><th>Data</th><th>Estado</th><th class="numeric">Total c/ IVA</th></tr></thead>
+                <tbody>@foreach (var o in orders) { <tr><td><a href="@Display.OrderLink(o.Stamp)">@o.Number/@o.Year</a></td><td>@Display.Date(o.OrderDate)</td>
+                    <td><span class="@Display.StatusClass(o.Status)">@Display.Status(o.Status)</span></td><td class="numeric">@Display.Money(o.TotalGross)</td></tr> }</tbody>
+            </table></div>
+        }
+    </section>
+}
+@code {
+    [Parameter] public int Number { get; set; }
+    [Parameter] public int Establishment { get; set; }
+    private Customer? customer;
+    private IReadOnlyList<Order> orders = [];
+    private bool busy;
+    private string? error;
+    protected override async Task OnParametersSetAsync()
+    {
+        busy = true; error = null; customer = null; orders = [];
+        try {
+            customer = await Catalog.GetCustomerAsync(Number, Establishment);
+            if (customer is not null) orders = await Catalog.GetCustomerOrdersAsync(Number, Establishment);
+        }
+        catch (Exception ex) { Logger.LogError(ex, "Failed to load customer"); error = "Não foi possível carregar a ficha."; }
+        finally { busy = false; }
+    }
+}

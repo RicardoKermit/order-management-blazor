@@ -1,0 +1,47 @@
+@page "/products/{Reference}"
+@inject CatalogService Catalog
+@inject ILogger<ProductDetails> Logger
+<PageTitle>Ficha de artigo | Orders Lab</PageTitle>
+<a class="back-link" href="/products">← Artigos</a>
+@if (busy) { <p>A carregar artigo…</p> }
+else if (error is not null) { <div class="alert error">@error</div> }
+else if (product is null) { <h1>Artigo não encontrado</h1> }
+else
+{
+    <div class="page-heading"><div><h1>@product.Description</h1><p>@product.Reference · Armazém 1</p></div>
+        @if (product.IsBlocked) { <span class="tag danger">Bloqueado</span> }</div>
+    <div class="metrics">
+        <div class="metric"><span>Stock físico</span><strong>@Display.Qty(product.Stock)</strong></div>
+        <div class="metric"><span>Reservado</span><strong>@Display.Qty(product.Reserved)</strong></div>
+        <div class="metric"><span>Disponível</span><strong>@Display.Qty(product.Available)</strong></div>
+        <div class="metric"><span>Preço de tabela s/ IVA</span><strong>@Display.UnitPrice(product.TablePrice)</strong></div>
+    </div>
+    <section class="panel table-panel">
+        <div class="panel-heading"><h2>Encomendas em aberto</h2><span class="muted">@orders.Count linhas</span></div>
+        @if (orders.Count == 0) { <p class="empty">Nenhuma encomenda em aberto inclui este artigo.</p> }
+        else
+        {
+            <div class="table-wrap"><table><thead><tr><th>Encomenda</th><th>Cliente</th><th>Pedido</th><th>Preparado</th><th>Faturado</th><th>Reserva da linha</th></tr></thead>
+                <tbody>@foreach (var o in orders) { <tr><td><a href="@Display.OrderLink(o.Stamp)">@o.Number/@o.Year</a></td><td>@o.CustomerName</td>
+                    <td>@Display.Qty(o.Ordered)</td><td>@Display.Qty(o.Picked)</td><td>@Display.Qty(o.Billed)</td><td>@Display.Qty(o.OwnReservation)</td></tr> }</tbody></table></div>
+        }
+    </section>
+}
+@code {
+    [Parameter] public string Reference { get; set; } = "";
+    private Product? product;
+    private IReadOnlyList<ProductOrder> orders = [];
+    private bool busy;
+    private string? error;
+    protected override async Task OnParametersSetAsync()
+    {
+        busy = true; error = null; product = null; orders = [];
+        try
+        {
+            product = await Catalog.GetProductAsync(Reference);
+            if (product is not null) orders = await Catalog.GetOpenProductOrdersAsync(Reference);
+        }
+        catch (Exception ex) { Logger.LogError(ex, "Failed to load product"); error = "Não foi possível carregar o artigo."; }
+        finally { busy = false; }
+    }
+}

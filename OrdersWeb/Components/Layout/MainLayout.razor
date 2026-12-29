@@ -1,23 +1,21 @@
-﻿@inherits LayoutComponentBase
-
-<div class="page">
-    <div class="sidebar">
-        <NavMenu />
-    </div>
-
-    <main>
-        <div class="top-row px-4">
-            <a href="https://learn.microsoft.com/aspnet/core/" target="_blank">About</a>
-        </div>
-
-        <article class="content px-4">
-            @Body
-        </article>
+@inherits LayoutComponentBase
+<div class="shell">
+    <aside class="sidebar">
+        <a class="brand" href="/orders">
+            <span class="brand-mark">OL</span>
+            <span>Orders Lab<small>Gestão de encomendas</small></span>
+        </a>
+        <nav aria-label="Navegação principal">
+            <NavLink href="/orders" Match="NavLinkMatch.Prefix">Encomendas</NavLink>
+            <NavLink href="/customers" Match="NavLinkMatch.Prefix">Clientes</NavLink>
+            <NavLink href="/products" Match="NavLinkMatch.Prefix">Artigos</NavLink>
+        </nav>
+        <div class="sidebar-footer">Ambiente de demonstração</div>
+    </aside>
+    <main class="workspace">
+        @Body
     </main>
 </div>
-
-<div id="blazor-error-ui" data-nosnippet>
-    An unhandled error has occurred.
-    <a href="." class="reload">Reload</a>
-    <span class="dismiss">🗙</span>
+<div id="blazor-error-ui" role="alert">
+    A ligação ou a aplicação falhou. <a href="" class="reload">Recarregar</a>
 </div>

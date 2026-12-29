@@ -1,0 +1,216 @@
+@page "/orders/new"
+@inject CatalogService Catalog
+@inject OrderService OrderService
+@inject NavigationManager Navigation
+@inject ILogger<NewOrder> Logger
+<PageTitle>Nova encomenda | Orders Lab</PageTitle>
+<a class="back-link" href="/orders">← Encomendas</a>
+<div class="page-heading"><div><h1>Nova encomenda</h1><p>Escolhe o cliente, adiciona artigos e confirma os totais.</p></div></div>
+@if (error is not null) { <div class="alert error" role="alert">@error</div> }
+@if (requiresReview) { <div class="alert warning">O resultado da gravação não pôde ser confirmado. Consulta a <a href="/orders">lista de encomendas</a> antes de criares outra.</div> }
+<section class="panel">
+    <h2>Cliente</h2>
+    @if (customer is null)
+    {
+        <div class="search-bar"><label>Pesquisar cliente<input placeholder="Nome, número ou NIF" @bind="customerSearch" disabled="@Busy" /></label>
+            <button class="btn primary" disabled="@Busy" @onclick="FindCustomersAsync">Pesquisar</button></div>
+        @if (customerResults.Count > 0)
+        {
+            <div class="select-list">@foreach (var c in customerResults)
+            { <button class="select-item" disabled="@Busy" @onclick="() => SelectCustomer(c)"><strong>@c.Name</strong><small>N.º @c.Number / @c.Establishment · @c.City</small></button> }</div>
+        }
+        else if (!Busy) { <p class="muted">Não existem clientes para esta pesquisa.</p> }
+    }
+    else
+    {
+        <div class="split"><div><strong>@customer.Name</strong><small class="block muted">N.º @customer.Number / @customer.Establishment</small></div>
+            @if (lines.Count == 0 && selectedProduct is null)
+            { <button class="btn secondary compact" disabled="@Busy" @onclick="ChangeCustomerAsync">Trocar cliente</button> }</div>
+    }
+    <label class="date-field">Data da encomenda<input type="date" @bind="orderDate" disabled="@Busy" /></label>
+</section>
+@if (customer is not null)
+{
+    <section class="panel">
+        <h2>Adicionar artigos</h2>
+        <div class="search-bar"><label>Pesquisar artigo<input placeholder="Referência ou designação" @bind="productSearch" disabled="@Busy" /></label>
+            <button class="btn primary" disabled="@Busy" @onclick="FindProductsAsync">Pesquisar</button></div>
+        @if (productResults.Count > 0)
+        {
+            <div class="select-list">@foreach (var p in productResults)
+            {
+                <button class="select-item" disabled="@(Busy || p.IsBlocked)" @onclick="() => SelectProductAsync(p)">
+                    <strong>@p.Description</strong><small>@p.Reference · Disp. @Display.Qty(p.Available) · @Display.UnitPrice(p.TablePrice)</small>
+                    @if (p.IsBlocked) { <span class="tag danger">Bloqueado</span> }
+                </button>
+            }</div>
+        }
+        @if (productResults.Count == 0 && !Busy) { <p class="muted">Não foram encontrados artigos.</p> }
+        @if (selectedProduct is not null)
+        {
+            <div class="inner-panel">
+                <div class="panel-heading"><h3>@selectedProduct.Description</h3><span class="tag info">@selectedProduct.Reference</span></div>
+                <p class="muted">Quantidades até três casas decimais · Disponível: @Display.Qty(selectedProduct.Available) · IVA do laboratório: 23%</p>
+                <div class="filter-grid edit-line">
+                    <label>Quantidade<input type="number" min="0.001" step="0.001" @bind="quantity" disabled="@Busy" /></label>
+                    <label>Preço proposto<input readonly value="@(quote?.UnitPrice is decimal quoted ? Display.UnitPrice(quoted) : "Preço manual obrigatório")" /></label>
+                    <label>Preço manual s/ IVA<input type="number" min="0.000001" step="0.000001" @bind="manualPrice" disabled="@Busy" placeholder="Opcional" /></label>
+                </div>
+                <p>Origem: <span class="tag info">@Display.Origin(manualPrice.HasValue ? "Manual" : quote?.PriceOrigin)</span></p>
+                @if (quantity > Math.Max(0, selectedProduct.Available)) { <div class="alert warning">Faltam @Display.Qty(quantity - Math.Max(0, selectedProduct.Available)) unidades. A gravação é permitida.</div> }
+                @if (selectedProduct.VatCode != 1) { <div class="alert error">Código de IVA não suportado nesta simulação.</div> }
+                <div class="actions"><button class="btn primary" disabled="@(Busy || quote is null)" @onclick="AddLine">@(editingReference is null ? "Adicionar linha" : "Atualizar linha")</button>
+                    <button class="btn secondary" disabled="@Busy" @onclick="CancelLine">Cancelar</button></div>
+            </div>
+        }
+    </section>
+}
+<section class="panel table-panel">
+    <div class="panel-heading"><h2>Linhas da encomenda</h2><span class="muted">@lines.Count artigos</span></div>
+    @if (lines.Count == 0) { <p class="empty">Ainda não foram adicionados artigos.</p> }
+    else
+    {
+        <div class="table-wrap"><table><thead><tr><th>Artigo</th><th>Quantidade</th><th>Preço s/ IVA</th><th>Origem</th><th>Disponibilidade</th><th class="numeric">Total c/ IVA</th><th>Ações</th></tr></thead>
+            <tbody>@foreach (var line in lines)
+            {
+                <tr><td><strong>@line.Description</strong><small class="block muted">@line.Reference</small></td><td>@Display.Qty(line.Quantity)</td>
+                    <td>@Display.UnitPrice(line.UnitPrice)</td><td><span class="tag neutral">@Display.Origin(line.PriceOrigin)</span></td>
+                    <td>@if (line.Quantity > Math.Max(0, line.Available)) { <span class="tag warning">Em falta: @Display.Qty(line.Quantity - Math.Max(0, line.Available))</span> }
+                        else { <span class="tag success">Disponível</span> }</td><td class="numeric">@Display.Money(line.Gross)</td>
+                    <td><div class="line-actions"><button class="btn secondary compact" disabled="@Busy" @onclick="() => EditLineAsync(line)">Editar</button>
+                        <button class="btn danger compact" disabled="@Busy" @onclick="() => RemoveLine(line)">Remover</button></div></td></tr>
+            }</tbody>
+        </table></div>
+    }
+    <div class="order-summary">
+        <div><span>Subtotal s/ IVA</span><strong>@Display.Money(lines.Sum(l => l.Net))</strong></div>
+        <div><span>IVA</span><strong>@Display.Money(lines.Sum(l => l.Gross - l.Net))</strong></div>
+        <div class="total"><span>Total c/ IVA</span><strong>@Display.Money(lines.Sum(l => l.Gross))</strong></div>
+        <button class="btn primary" disabled="@(Busy || requiresReview || customer is null || lines.Count == 0)" @onclick="SaveAsync">@(saving ? "A gravar…" : "Gravar encomenda")</button>
+    </div>
+</section>
+
+@code {
+    [SupplyParameterFromQuery(Name = "customer")] public int? CustomerNumber { get; set; }
+    [SupplyParameterFromQuery(Name = "estab")] public int? Establishment { get; set; }
+
+    private Customer? customer;
+    private IReadOnlyList<Customer> customerResults = [];
+    private IReadOnlyList<Product> productResults = [];
+    private Product? selectedProduct;
+    private PriceQuote? quote;
+    private readonly List<DraftLine> lines = [];
+    private string customerSearch = "", productSearch = "";
+    private string? editingReference;
+    private DateTime orderDate = DateTime.Today;
+    private decimal quantity = 1;
+    private decimal? manualPrice;
+    private bool querying, saving, requiresReview;
+    private bool Busy => querying || saving;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (CustomerNumber.HasValue)
+        {
+            querying = true;
+            try { customer = await Catalog.GetCustomerAsync(CustomerNumber.Value, Establishment ?? 0); }
+            catch (Exception ex) { Logger.LogError(ex, "Failed to preselect customer"); error = "Não foi possível selecionar o cliente."; }
+            finally { querying = false; }
+        }
+        if (customer is null) await FindCustomersAsync();
+        else await FindProductsAsync();
+    }
+
+    private async Task FindCustomersAsync()
+    {
+        querying = true; error = null;
+        try { customerResults = await Catalog.SearchCustomersAsync(customerSearch); }
+        catch (Exception ex) { Logger.LogError(ex, "Customer search failed"); error = "Pesquisa de clientes indisponível."; }
+        finally { querying = false; }
+    }
+    private async Task SelectCustomer(Customer item)
+    {
+        if (lines.Count != 0) return;
+        customer = item; customerResults = []; CancelLine();
+        await FindProductsAsync();
+    }
+    private async Task ChangeCustomerAsync()
+    {
+        if (lines.Count != 0 || selectedProduct is not null) return;
+        customer = null; productResults = []; await FindCustomersAsync();
+    }
+    private async Task FindProductsAsync()
+    {
+        querying = true; error = null;
+        try { productResults = await Catalog.SearchProductsAsync(productSearch); }
+        catch (Exception ex) { Logger.LogError(ex, "Product search failed"); error = "Pesquisa de artigos indisponível."; }
+        finally { querying = false; }
+    }
+    private async Task SelectProductAsync(Product item)
+    {
+        if (customer is null || item.IsBlocked || Busy) return;
+        CancelLine(); selectedProduct = item; querying = true; error = null;
+        try { quote = await Catalog.GetPriceAsync(customer.Number, customer.Establishment, item.Reference); }
+        catch (Exception ex) { Logger.LogError(ex, "Price lookup failed"); error = "Não foi possível obter o preço."; }
+        finally { querying = false; }
+        if (quote is null && error is null) error = "Artigo indisponível.";
+    }
+    private async Task EditLineAsync(DraftLine line)
+    {
+        if (Busy || customer is null) return;
+        querying = true; error = null;
+        try
+        {
+            var product = await Catalog.GetProductAsync(line.Reference);
+            if (product is null || product.IsBlocked) { error = "Artigo indisponível."; return; }
+            CancelLine(); selectedProduct = product; editingReference = line.Reference;
+            quantity = line.Quantity; manualPrice = line.ManualPrice;
+            quote = await Catalog.GetPriceAsync(customer.Number, customer.Establishment, product.Reference);
+            if (quote is null) error = "Artigo indisponível.";
+        }
+        catch (Exception ex) { Logger.LogError(ex, "Failed to edit line"); error = "Não foi possível atualizar o preço."; }
+        finally { querying = false; }
+    }
+    private void AddLine()
+    {
+        if (selectedProduct is not { } product || quote is null || Busy) return;
+        error = null;
+        var price = manualPrice ?? quote.UnitPrice;
+        if (quantity <= 0 || decimal.Round(quantity, 3) != quantity || quantity > 9999999999.999m)
+        { error = "Introduz uma quantidade positiva com até três casas decimais."; return; }
+        if (price is not decimal validPrice || validPrice <= 0 || validPrice > 9999999999999.999999m || decimal.Round(validPrice, 6) != validPrice)
+        { error = "Indica um preço válido com até seis casas decimais."; return; }
+        if (product.VatCode != 1) { error = "Código de IVA não suportado."; return; }
+        if (lines.Any(l => l.Reference == product.Reference && l.Reference != editingReference))
+        { error = "Artigo já adicionado. Edita a linha existente."; return; }
+        var draft = new DraftLine { Reference = product.Reference, Description = product.Description, Quantity = quantity,
+            UnitPrice = validPrice, ManualPrice = manualPrice, PriceOrigin = manualPrice.HasValue ? "Manual" : quote.PriceOrigin,
+            Available = product.Available };
+        var index = lines.FindIndex(l => l.Reference == editingReference);
+        if (index >= 0) lines[index] = draft;
+        else if (lines.Count < 200) lines.Add(draft);
+        else { error = "Limite de 200 linhas atingido."; return; }
+        CancelLine();
+    }
+    private void CancelLine() { selectedProduct = null; quote = null; editingReference = null; quantity = 1; manualPrice = null; }
+    private void RemoveLine(DraftLine line) { if (editingReference == line.Reference) CancelLine(); lines.Remove(line); }
+    private async Task SaveAsync()
+    {
+        if (Busy || requiresReview || customer is null || lines.Count == 0) return;
+        if (selectedProduct is not null) { error = "Adiciona ou cancela a linha em edição antes de gravar."; return; }
+        error = null; saving = true;
+        try
+        {
+            var stamp = await OrderService.CreateAsync(customer, orderDate, lines);
+            Navigation.NavigateTo(Display.OrderLink(stamp));
+        }
+        catch (OrderOperationException ex) { error = ex.Message; }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Unconfirmed order creation");
+            requiresReview = true; error = "Não foi possível confirmar a gravação.";
+        }
+        finally { saving = false; }
+    }
+}
